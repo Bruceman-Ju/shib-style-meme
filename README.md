@@ -1,7 +1,6 @@
 # Shib style token
 
 1. Projects use hardhat 3 to compile and deploy contracts.
-2. 
 
 ## Config
 
