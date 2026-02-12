@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+import "@openzeppelin/contracts/token/ERC20/ERC20.sol";
+import "@openzeppelin/contracts/access/Ownable.sol";
+import "@chainlink/contracts/src/v0.8/automation/interfaces/AutomationCompatibleInterface.sol";
+import "@uniswap/v2-core/contracts/interfaces/IUniswapV2Factory.sol";
+import "@uniswap/v2-periphery/contracts/interfaces/IUniswapV2Router02.sol";
+
+contract MemeToken is ERC20, Ownable, AutomationCompatibleInterface {
+
+    // tax fee (300 -> 3%)
+    uint256 public buyTaxFee = 300;
+    uint256 public sellTaxFee = 300;
+    uint256 public accumulatedLiquidity = 0;
+    uint256 public liquidityThreshold = 1_000 * 1e18;
+    uint256 public liquidityProcessMax = 10_000 * 1e18;
+
+    // dependence address
+    address public uniswapV2Router;
+    address public uniswapV2Pair;
+    address public WETH;
+
+    // trade switch
+    bool public tradingEnabled = false;
+
+    event SwapAndAddLiquify(uint256 tokensSwapped, uint256 ethReceived, uint256 liquidity);
+
+    constructor(address _router) ERC20("MemeToken", "MEME") Ownable() {
+        uniswapV2Router = _router;
+        IUniswapV2Router02 router = IUniswapV2Router02(_router);
+        WETH = router.WETH();
+        uniswapV2Pair = IUniswapV2Factory(router.factory()).createPair(address(this), WETH);
+
+        // mint initSupply meme token for liquidity add.
+        _mint(msg.sender, 21_000_000 * 1e18);
+    }
+
+    // use chainlink automation for LP auto liquidity adding
+    // Chainlink Automation check function
+    function checkUpkeep(
+        bytes calldata
+    ) external view returns (bool upkeepNeeded, bytes memory performData){
+        upkeepNeeded = accumulatedLiquidity > liquidityThreshold;
+        return (upkeepNeeded, performData);
+    }
+
+    // Chainlink Automation perform function for liquidity provision
+    // This function can be called for every address, which can be called by backend system.
+    function performUpkeep(
+        bytes calldata
+    ) external{
+        require(accumulatedLiquidity > liquidityThreshold, "Not enough liquidity to add");
+        uint256 amount = accumulatedLiquidity > liquidityProcessMax
+            ? liquidityProcessMax
+            : accumulatedLiquidity;
+        accumulatedLiquidity -= amount;
+        _swapAndLiquify(amount);
+    }
+
+    // owner calling to open trade
+    function enableTrading() external onlyOwner {
+        tradingEnabled = true;
+    }
+
+    // owner set tax fee
+    function setTaxFees(uint256 _buyTax, uint256 _sellTax) external onlyOwner {
+        require(_buyTax <= 1000 && _sellTax <= 1000, "Tax too high");
+        buyTaxFee = _buyTax;
+        sellTaxFee = _sellTax;
+    }
+
+    function transfer(address to, uint256 value) public virtual override returns (bool){
+        return _customTransfer(msg.sender, to, value);
+    }
+
+    function transferFrom(address from, address to, uint256 value) public virtual override returns(bool) {
+        address spender = _msgSender();
+        _spendAllowance(from, spender, value);
+        return _customTransfer(from, to, value);
+    }
+
+    // custom transfer
+    // 1. tax for uniswap buy and sell
+    // 2. tax free for normal transfer
+    // 2. tax free for liquidity provision
+    function _customTransfer(
+        address from,
+        address to,
+        uint256 amount
+    ) internal returns (bool) {
+        require(from != address(0), "ERC20: transfer from the zero address");
+        require(to != address(0), "ERC20: transfer to the zero address");
+        require(amount > 0, "ERC20: transfer amount must be greater than zero");
+
+        if (!tradingEnabled) {
+            require(from == owner() || to == owner(), "Trading not enabled yet");
+        }
+
+        bool takeFee = true;
+
+        // tax free for auto adding liquidity by chainlink calling from this to pair contract
+        if (from == address(this) || to == address(this)) {
+            takeFee = false;
+        }
+        // tax from for init adding liquidity from this contract to pair contract
+        else if (from == owner() && to == uniswapV2Pair && !tradingEnabled) {
+            takeFee = false;
+        }
+        // tax free for normal transfer from EOA to the other EOA
+        else if (from != uniswapV2Pair && to != uniswapV2Pair) {
+            takeFee = false;
+        }
+
+        if (takeFee) {
+            uint256 taxFee = from == uniswapV2Pair ? buyTaxFee : sellTaxFee;
+            uint256 taxAmount = amount * taxFee / 10000;
+            uint256 amountAfterTax = amount - taxAmount;
+
+            super._transfer(from, address(this), taxAmount);
+            super._transfer(from, to, amountAfterTax);
+
+            if (taxAmount > 0) {
+                accumulatedLiquidity = accumulatedLiquidity + taxAmount;
+            }
+        } else {
+            super._transfer(from, to, amount);
+        }
+        return true;
+    }
+
+    // swap half taxed meme to ETH and add liquidity with swaped ETH with the other half taxed meme
+    function _swapAndLiquify(uint256 tokenAmount) private {
+        require(tokenAmount > 0, "Swap amount must be greater than zero");
+        require(tokenAmount <= balanceOf(address(this)), "Swap amount must be less than balance");
+
+        uint256 half = tokenAmount / 2;
+        uint256 otherHalf = tokenAmount - half;
+
+        _approve(address(this), uniswapV2Router, otherHalf);
+
+        address[] memory path = new address[](2);
+        path[0] = address(this);
+        path[1] = WETH;
+
+        uint256 currentETHBalance = address(this).balance;
+
+        IUniswapV2Router02(uniswapV2Router).swapExactTokensForETH(
+            half,
+            0,
+            path,
+            address(this),
+            block.timestamp + 300
+        );
+        uint256 newETHBalance = address(this).balance - currentETHBalance;
+
+        _approve(address(this), address(uniswapV2Router), otherHalf);
+
+        IUniswapV2Router02(uniswapV2Router).addLiquidityETH{value: newETHBalance}(
+            address(this),
+            otherHalf,
+            0,
+            0,
+            address(this),
+            block.timestamp + 300
+        );
+
+        emit SwapAndAddLiquify(half, newETHBalance, otherHalf);
+    }
+
+    receive() external payable {}
+}
