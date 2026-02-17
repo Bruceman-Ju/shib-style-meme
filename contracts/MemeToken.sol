@@ -24,6 +24,8 @@ contract MemeToken is ERC20, Ownable, AutomationCompatibleInterface {
     // trade switch
     bool public tradingEnabled = false;
 
+    mapping(address => bool) public performUpKeepers;
+
     event SwapAndAddLiquify(uint256 tokensSwapped, uint256 ethReceived, uint256 liquidity);
 
     constructor(address _router) ERC20("MemeToken", "MEME") Ownable() {
@@ -32,8 +34,15 @@ contract MemeToken is ERC20, Ownable, AutomationCompatibleInterface {
         WETH = router.WETH();
         uniswapV2Pair = IUniswapV2Factory(router.factory()).createPair(address(this), WETH);
 
+        performUpKeepers[msg.sender] = true;
         // mint initSupply meme token for liquidity add.
         _mint(msg.sender, 21_000_000 * 1e18);
+    }
+
+    function setPerformUpKeeper(address _keeper) public onlyOwner returns(bool) {
+        require(performUpKeepers[_keeper], "Already added");
+        performUpKeepers[_keeper] = true;
+        return true;
     }
 
     // use chainlink automation for LP auto liquidity adding
@@ -51,6 +60,7 @@ contract MemeToken is ERC20, Ownable, AutomationCompatibleInterface {
         bytes calldata
     ) external{
         require(accumulatedLiquidity > liquidityThreshold, "Not enough liquidity to add");
+        require(performUpKeepers[msg.sender], "Not authorized");
         uint256 amount = accumulatedLiquidity > liquidityProcessMax
             ? liquidityProcessMax
             : accumulatedLiquidity;
