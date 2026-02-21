@@ -172,6 +172,5 @@ Run the full test suite:
 npx hardhat test
 ```
 
-## License
-
-This project is licensed under the MIT License.
+## Front-end
+Integrated with [Frontend end project](https://github.com/Bruceman-Ju/meme-frontend) to test the contract. 
