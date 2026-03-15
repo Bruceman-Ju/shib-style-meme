@@ -176,6 +176,6 @@ Chainlink Automation 集成
 ```bash
 npx hardhat test
 ```
-
+![img_1.png](coverage.png)
 ## 前端集成
 已与[前端项目](https://github.com/Bruceman-Ju/meme-frontend)集成，用于完整测试合约功能。

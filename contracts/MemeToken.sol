@@ -40,7 +40,8 @@ contract MemeToken is ERC20, Ownable, AutomationCompatibleInterface {
     }
 
     function setPerformUpKeeper(address _keeper) public onlyOwner returns(bool) {
-        require(performUpKeepers[_keeper], "Already added");
+        require(_keeper != address(0),"Perform keeper can't be zero address");
+        require(!performUpKeepers[_keeper], "Already added");
         performUpKeepers[_keeper] = true;
         return true;
     }
@@ -59,12 +60,13 @@ contract MemeToken is ERC20, Ownable, AutomationCompatibleInterface {
     function performUpkeep(
         bytes calldata
     ) external{
-        require(accumulatedLiquidity > liquidityThreshold, "Not enough liquidity to add");
         require(performUpKeepers[msg.sender], "Not authorized");
+        require(accumulatedLiquidity > liquidityThreshold, "Not enough liquidity to add");
         uint256 amount = accumulatedLiquidity > liquidityProcessMax
             ? liquidityProcessMax
             : accumulatedLiquidity;
         accumulatedLiquidity -= amount;
+        require(amount <= balanceOf(address(this)), "Swap amount must be less than balance");
         _swapAndLiquify(amount);
     }
 
@@ -99,8 +101,6 @@ contract MemeToken is ERC20, Ownable, AutomationCompatibleInterface {
         address to,
         uint256 amount
     ) internal returns (bool) {
-        require(from != address(0), "ERC20: transfer from the zero address");
-        require(to != address(0), "ERC20: transfer to the zero address");
         require(amount > 0, "ERC20: transfer amount must be greater than zero");
 
         if (!tradingEnabled) {
@@ -130,9 +130,7 @@ contract MemeToken is ERC20, Ownable, AutomationCompatibleInterface {
             super._transfer(from, address(this), taxAmount);
             super._transfer(from, to, amountAfterTax);
 
-            if (taxAmount > 0) {
-                accumulatedLiquidity = accumulatedLiquidity + taxAmount;
-            }
+            accumulatedLiquidity = accumulatedLiquidity + taxAmount;
         } else {
             super._transfer(from, to, amount);
         }
@@ -141,13 +139,10 @@ contract MemeToken is ERC20, Ownable, AutomationCompatibleInterface {
 
     // swap half taxed meme to ETH and add liquidity with swaped ETH with the other half taxed meme
     function _swapAndLiquify(uint256 tokenAmount) private {
-        require(tokenAmount > 0, "Swap amount must be greater than zero");
-        require(tokenAmount <= balanceOf(address(this)), "Swap amount must be less than balance");
-
         uint256 half = tokenAmount / 2;
         uint256 otherHalf = tokenAmount - half;
 
-        _approve(address(this), uniswapV2Router, otherHalf);
+        _approve(address(this), address(uniswapV2Router), otherHalf);
 
         address[] memory path = new address[](2);
         path[0] = address(this);

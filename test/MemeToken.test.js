@@ -1,7 +1,7 @@
 const {expect} = require("chai");
 const {ethers } = require("hardhat");
 
-describe("MemeToken", function () {
+describe("Meme Token tests", function () {
     let MemeToken, memeToken;
     let owner, addr1, addr2;
     let uniswapV2Factory, uniswapV2Router, weth;
@@ -28,7 +28,7 @@ describe("MemeToken", function () {
         await uniswapV2Router.waitForDeployment();
 
         // Deploy MemeToken
-        MemeToken = await ethers.getContractFactory("MemeToken");
+        MemeToken = await ethers.getContractFactory("MemeTokenTestHelper");
         memeToken = await MemeToken.deploy(await uniswapV2Router.getAddress());
         await memeToken.waitForDeployment();
 
@@ -50,7 +50,6 @@ describe("MemeToken", function () {
             {value: wethAmount}
         );
         await tx.wait();
-        // console.log("Liquidity added with "+ ethers.formatUnits(liquidityAmount,18)+" meme token and "+ethers.formatUnits(wethAmount,18)+" WETH");
 
         // Mint some tokens to addr1 and pair for testing
         await memeToken.connect(owner).transfer(addr1.address, ethers.parseEther("1000000"));
@@ -93,6 +92,28 @@ describe("MemeToken", function () {
         it("Only owner can enable trading", async function () {
             await expect(memeToken.connect(addr1).enableTrading()).to.be.reverted;
         });
+
+        it("Test setPerformUpKeeper can be called successfully", async function(){
+           await memeToken.connect(owner).setPerformUpKeeper(addr1);
+           expect(await memeToken.performUpKeepers(addr1)).to.be.true;
+        });
+
+        it("Test revert when not owner call setPerformUpKeeper",async function (){
+           await expect(memeToken.connect(addr1).setPerformUpKeeper(addr2))
+               .to.be.reverted;
+        });
+
+        it("Test setPerformUpKeeper reverted with string message Already added", async function(){
+            await memeToken.connect(owner).setPerformUpKeeper(addr2);
+            expect(await memeToken.performUpKeepers(addr2)).to.be.true;
+            await expect(memeToken.connect(owner).setPerformUpKeeper(addr2))
+                .to.be.revertedWith("Already added");
+        });
+
+        it("Test setPerformUpKeeper reverted with string message Perform keeper can't be zero address", async function(){
+            await expect(memeToken.connect(owner).setPerformUpKeeper(ethers.ZeroAddress))
+                .to.be.revertedWith("Perform keeper can't be zero address");
+        });
     });
 
     describe("Tax Logic", function () {
@@ -107,6 +128,21 @@ describe("MemeToken", function () {
             expect(balanceAfter - balanceBefore).to.equal(1000n);
         });
 
+        it("Revert when transfer amount not more than 0",async function(){
+            await expect(memeToken.connect(addr1).transfer(addr1.address, 0))
+                .revertedWith("ERC20: transfer amount must be greater than zero");
+        });
+
+        it("No tax when receiver is MemeToken address",async function(){
+            const accumulatedLiquidityBefore = await memeToken.accumulatedLiquidity();
+
+            await memeToken.connect(addr1).transfer(await memeToken.getAddress(), 1000);
+
+            const accumulatedLiquidityAfter = await memeToken.accumulatedLiquidity();
+
+            expect(accumulatedLiquidityAfter).to.be.equal(accumulatedLiquidityBefore);
+        });
+
         it("Apply buy tax when buying from pair", async function () {
 
             const pair = await memeToken.uniswapV2Pair();
@@ -119,28 +155,12 @@ describe("MemeToken", function () {
             const balanceAddr1Before = await memeToken.balanceOf(addr1);
             const balancePairBefore = await memeToken.balanceOf(pair);
 
-            const uniswapPair = await ethers.getContractAt("IUniswapV2Pair", await memeToken.uniswapV2Pair());
-            // 交易前储备量
-            const reservesBefore = await uniswapPair.getReserves();
-            // console.log("储备量前:",
-            //     ethers.formatUnits(reservesBefore[0], 18), "WETH",
-            //     ethers.formatUnits(reservesBefore[1], 18), "MEME"
-            // );
-
-            const tx = await uniswapV2Router.connect(addr1).swapETHForExactTokens(
+            const tx =await uniswapV2Router.connect(addr1).swapETHForExactTokens(
                 amount,
                 [await weth.getAddress(), await memeToken.getAddress()],
                 addr1.address,
                 Math.floor(Date.now() / 1000) + 600,
                 {value: ethers.parseEther("10")});
-            await tx.wait();
-
-            // 交易后储备量
-            const reservesAfter = await uniswapPair.getReserves();
-            // console.log("储备量后:",
-            //     ethers.formatUnits(reservesAfter[0], 18), "WETH",
-            //     ethers.formatUnits(reservesAfter[1], 18), "MEME"
-            // );
 
             const accumulatedLiquidityAfter = await memeToken.accumulatedLiquidity();
             const balanceAddr1After = await memeToken.balanceOf(addr1);
@@ -163,17 +183,6 @@ describe("MemeToken", function () {
             const balancePairBefore = await memeToken.balanceOf(pair);
 
             await memeToken.connect(addr1).approve(await uniswapV2Router.getAddress(), amount);
-            // console.log("allowance",await memeToken.connect(addr1).allowance(addr1.address, await uniswapV2Router.getAddress()));
-            // console.log("meme amount",await memeToken.balanceOf(await memeToken.uniswapV2Pair()));
-            // console.log("weth amount",await weth.balanceOf(await memeToken.uniswapV2Pair()));
-
-            const uniswapPair = await ethers.getContractAt("IUniswapV2Pair", await memeToken.uniswapV2Pair());
-            // 交易前储备量
-            const reservesBefore = await uniswapPair.getReserves();
-            // console.log("储备量前:",
-            //     ethers.formatUnits(reservesBefore[0], 18), "WETH",
-            //     ethers.formatUnits(reservesBefore[1], 18), "MEME"
-            // );
 
             const tx = await uniswapV2Router.connect(addr1).swapExactTokensForETHSupportingFeeOnTransferTokens(
                 amount,
@@ -184,13 +193,6 @@ describe("MemeToken", function () {
             );
             await tx.wait();
 
-            // 交易后储备量
-            const reservesAfter = await uniswapPair.getReserves();
-            // console.log("储备量后:",
-            //     ethers.formatUnits(reservesAfter[0], 18), "WETH",
-            //     ethers.formatUnits(reservesAfter[1], 18), "MEME"
-            // );
-
             const accumulatedLiquidityAfter = await memeToken.balanceOf(memeToken.getAddress());
             const balanceAddr1After = await memeToken.balanceOf(addr1);
             const balancePairAfter = await memeToken.balanceOf(pair);
@@ -198,6 +200,24 @@ describe("MemeToken", function () {
             expect(accumulatedLiquidityAfter - accumulatedLiquidityBefore).to.equal(tax);
             expect(balanceAddr1Before - balanceAddr1After).to.equal(amount);
             expect(balancePairAfter - balancePairBefore).to.be.equal(amountAfterTax);
+        });
+
+        it("Revert when expected liquidity less than balance of meme token on calling performUpkeep to add liquidity", async function () {
+            // 1. buy to make accumulated liquidity >= liquidityThreshold
+            const amount = ethers.parseEther("40000");
+            await uniswapV2Router.connect(addr1).swapETHForExactTokens(
+                amount,
+                [await weth.getAddress(), await memeToken.getAddress()],
+                addr1.address,
+                Math.floor(Date.now() / 1000) + 600,
+                {value: ethers.parseEther("10")});
+
+
+            const tx = await memeToken.setAccumulatedLiquidityForTest(ethers.parseEther("20000"));
+            await tx.wait();
+
+            // 2. call performUpkeep
+            await expect(memeToken.performUpkeep("0x")).to.be.revertedWith("Swap amount must be less than balance");
         });
 
         it("Update tax fees with owner", async function () {
@@ -235,6 +255,10 @@ describe("MemeToken", function () {
             await expect(memeToken.performUpkeep("0x")).to.be.revertedWith("Not enough liquidity to add");
         });
 
+        it("Call performUpkeep reverted with Not authorized",async function(){
+            await expect(memeToken.connect(addr1).performUpkeep("0x")).to.be.revertedWith("Not authorized");
+        });
+
         it("checkUpkeep returns correct boolean", async function () {
             const pair = await memeToken.uniswapV2Pair();
             let {upkeepNeeded} = await memeToken.checkUpkeep("0x");
@@ -247,7 +271,6 @@ describe("MemeToken", function () {
         });
 
         it("Call performUpkeep to add liquidity", async function () {
-
             const accumulatedLiquidityBefore = await memeToken.accumulatedLiquidity();
             const liquidityMax = await memeToken.liquidityProcessMax();
 
@@ -264,7 +287,7 @@ describe("MemeToken", function () {
             const liquidity = accumulatedLiquidityAfter > liquidityMax ? liquidityMax : accumulatedLiquidityAfter;
             // console.log("accumulatedLiquidity:", accumulatedLiquidityAfter);
             // 2. call performUpkeep
-            expect(await memeToken.connect(addr1).performUpkeep("0x")).to.emit(memeToken, "SwapAndAddLiquify");
+            expect(await memeToken.connect(owner).performUpkeep("0x")).to.emit(memeToken, "SwapAndAddLiquify");
             // 3. check accumulated liquidity of contract
             expect(accumulatedLiquidityAfter - accumulatedLiquidityBefore).to.be.equal(liquidity);
         });
