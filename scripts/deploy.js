@@ -25,6 +25,9 @@ async function main() {
     const approveTx = await meme.connect(deployer).approve(UNISWAP_ROUTER, amount);
     await approveTx.wait();
 
+    const ethValue = "0.01";
+
+    console.log("Add init liquidity: 2100w Meme token paired with "+ethValue+" ETH")
     // add init liquidity with ETH
     const router = await ethers.getContractAt("IUniswapV2Router02", UNISWAP_ROUTER);
     const tx = await router.connect(deployer).addLiquidityETH(
@@ -34,7 +37,7 @@ async function main() {
         0,
         deployer.address,
         Math.floor(Date.now() / 1000) + 600,
-        { value: ethers.parseEther("0.01") }
+        { value: ethers.parseEther(ethValue) }
     );
     await tx.wait();
     console.log("Liquidity added!");
