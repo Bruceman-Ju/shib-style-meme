@@ -32,7 +32,7 @@ describe("Only Meme Token child contracts source code tests", function () {
         memeToken = await MemeToken.deploy(await uniswapV2Router.getAddress());
         await memeToken.waitForDeployment();
 
-        // 示例：使用 Hardhat 获取 INIT_CODE_PAIR_HASH
+        // 使用 Hardhat 获取 INIT_CODE_PAIR_HASH
         // const pairArtifact = await artifacts.readArtifact("UniswapV2Pair");
         // const initCodeHash = ethers.keccak256(pairArtifact.bytecode);
         // console.log("Correct INIT_CODE_PAIR_HASH:", initCodeHash);

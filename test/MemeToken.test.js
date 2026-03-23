@@ -32,11 +32,6 @@ describe("Meme Token tests", function () {
         memeToken = await MemeToken.deploy(await uniswapV2Router.getAddress());
         await memeToken.waitForDeployment();
 
-        // 示例：使用 Hardhat 获取 INIT_CODE_PAIR_HASH
-        // const pairArtifact = await artifacts.readArtifact("UniswapV2Pair");
-        // const initCodeHash = ethers.keccak256(pairArtifact.bytecode);
-        // console.log("Correct INIT_CODE_PAIR_HASH:", initCodeHash);
-
         const liquidityAmount = ethers.parseEther("1000000");
         const wethAmount = ethers.parseEther("50");
         await memeToken.approve(await uniswapV2Router.getAddress(), liquidityAmount);

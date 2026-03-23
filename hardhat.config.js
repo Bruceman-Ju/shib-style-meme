@@ -62,7 +62,7 @@ module.exports = {
     artifacts: "./artifacts"  // 编译生成文件（如 ABI）目录
   },
   gasReporter: {
-    enabled: false,  // 将 true 改为 false
+    enabled: true,  // 将 true 改为 false
     currency: 'USD',
     gasPrice: 21
   }

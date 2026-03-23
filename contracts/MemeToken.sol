@@ -61,11 +61,15 @@ contract MemeToken is ERC20, Ownable, AutomationCompatibleInterface {
         bytes calldata
     ) external{
         require(performUpKeepers[msg.sender], "Not authorized");
-        require(accumulatedLiquidity > liquidityThreshold, "Not enough liquidity to add");
-        uint256 amount = accumulatedLiquidity > liquidityProcessMax
-            ? liquidityProcessMax
-            : accumulatedLiquidity;
-        accumulatedLiquidity -= amount;
+        uint256 accumulatedLiquidity_ = accumulatedLiquidity;
+        require(accumulatedLiquidity_ > liquidityThreshold, "Not enough liquidity to add");
+        uint256 liquidityProcessMax_ = liquidityProcessMax;
+        uint256 amount = accumulatedLiquidity_ > liquidityProcessMax_
+            ? liquidityProcessMax_
+            : accumulatedLiquidity_;
+        unchecked{
+            accumulatedLiquidity -= amount;
+        }
         require(amount <= balanceOf(address(this)), "Swap amount must be less than balance");
         _swapAndLiquify(amount);
     }
@@ -103,31 +107,36 @@ contract MemeToken is ERC20, Ownable, AutomationCompatibleInterface {
     ) internal returns (bool) {
         require(amount > 0, "ERC20: transfer amount must be greater than zero");
 
-        if (!tradingEnabled) {
-            require(from == owner() || to == owner(), "Trading not enabled yet");
+        address owner_ = owner();
+        address uniswapV2Pair_ = uniswapV2Pair;
+        address this_ = address(this);
+        bool tradingEnabled_ = tradingEnabled;
+
+        if (!tradingEnabled_) {
+            require(from == owner_ || to == owner_, "Trading not enabled yet");
         }
 
         bool takeFee = true;
 
         // tax free for auto adding liquidity by chainlink calling from this to pair contract
-        if (from == address(this) || to == address(this)) {
+        if (from == this_ || to == this_) {
             takeFee = false;
         }
         // tax from for init adding liquidity from this contract to pair contract
-        else if (from == owner() && to == uniswapV2Pair && !tradingEnabled) {
+        else if (from == owner_ && to == uniswapV2Pair_ && !tradingEnabled_) {
             takeFee = false;
         }
         // tax free for normal transfer from EOA to the other EOA
-        else if (from != uniswapV2Pair && to != uniswapV2Pair) {
+        else if (from != uniswapV2Pair_ && to != uniswapV2Pair_) {
             takeFee = false;
         }
 
         if (takeFee) {
-            uint256 taxFee = from == uniswapV2Pair ? buyTaxFee : sellTaxFee;
+            uint256 taxFee = from == uniswapV2Pair_ ? buyTaxFee : sellTaxFee;
             uint256 taxAmount = amount * taxFee / 10000;
             uint256 amountAfterTax = amount - taxAmount;
 
-            super._transfer(from, address(this), taxAmount);
+            super._transfer(from, this_, taxAmount);
             super._transfer(from, to, amountAfterTax);
 
             accumulatedLiquidity = accumulatedLiquidity + taxAmount;
@@ -142,35 +151,38 @@ contract MemeToken is ERC20, Ownable, AutomationCompatibleInterface {
         uint256 half = tokenAmount / 2;
         uint256 otherHalf = tokenAmount - half;
 
-        _approve(address(this), address(uniswapV2Router), otherHalf);
+        address thisAddr_ = address(this);
+        address uniswapV2Router_ = address(uniswapV2Router);
+
+        _approve(thisAddr_, uniswapV2Router_, otherHalf);
 
         address[] memory path = new address[](2);
-        path[0] = address(this);
+        path[0] = thisAddr_;
         path[1] = WETH;
 
-        uint256 currentETHBalance = address(this).balance;
+        uint256 ethBalanceBefore = thisAddr_.balance;
 
-        IUniswapV2Router02(uniswapV2Router).swapExactTokensForETH(
+        IUniswapV2Router02(uniswapV2Router_).swapExactTokensForETH(
             half,
             0,
             path,
-            address(this),
+            thisAddr_,
             block.timestamp + 300
         );
-        uint256 newETHBalance = address(this).balance - currentETHBalance;
+        uint256 swapedETH = thisAddr_.balance - ethBalanceBefore;
 
-        _approve(address(this), address(uniswapV2Router), otherHalf);
+        _approve(thisAddr_, uniswapV2Router_, otherHalf);
 
-        IUniswapV2Router02(uniswapV2Router).addLiquidityETH{value: newETHBalance}(
-            address(this),
+        IUniswapV2Router02(uniswapV2Router_).addLiquidityETH{value: swapedETH}(
+            thisAddr_,
             otherHalf,
             0,
             0,
-            address(this),
+            thisAddr_,
             block.timestamp + 300
         );
 
-        emit SwapAndAddLiquify(half, newETHBalance, otherHalf);
+        emit SwapAndAddLiquify(half, swapedETH, otherHalf);
     }
 
     receive() external payable {}
